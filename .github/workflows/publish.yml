@@ -1,0 +1,47 @@
+name: Update Dolphins data and publish
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Every 3 hours, plus every hour on Sunday afternoons and evenings in season (times are UTC).
+    - cron: '17 */3 * * *'
+    - cron: '47 18-23 * 9-12,1 0'
+    - cron: '47 0-7 * 9-12,1 1,2,5'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      # If the data source is down, the site still publishes with the last good data.
+      - name: Get the latest Dolphins data
+        continue-on-error: true
+        run: python3 scripts/update_data.py
+      - name: Save the data if it changed
+        run: |
+          if git diff --quiet -- data; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update Dolphins data' -- data
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Gather the site files
+        run: mkdir site && cp -r index.html style.css sw.js manifest.webmanifest js fonts icons data site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - uses: actions/deploy-pages@v5
+        id: deploy
